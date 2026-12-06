@@ -34,6 +34,10 @@ SCHEMA = {
     "commit_name":    ("str", "Ark Storage", ("ARK_COMMIT_NAME",), False, False),
     "commit_email":   ("str", "ark-storage@users.noreply.github.com", ("ARK_COMMIT_EMAIL",), False, False),
     "theme":          ("str", "auto", ("ARK_THEME",), False, False),
+    "s3_enabled":     ("bool", False, ("ARK_S3",), False, False),
+    "s3_region":      ("str", "us-east-1", ("ARK_S3_REGION",), False, False),
+    "s3_domain":      ("str", "", ("ARK_S3_DOMAIN",), False, False),
+    "s3_cors":        ("str", "", ("ARK_S3_CORS",), False, False),
 }
 LIMITS = {"chunk_mb": (1, 95), "stage_mb": (1, 1536), "cache_mb": (64, 1048576), "max_upload_mb": (0, 10485760),
           "refresh_seconds": (0, 3600), "share_hours": (1, 24 * 365), "session_hours": (1, 24 * 365)}
@@ -114,6 +118,12 @@ def validate(key, value):
         raise ValueError("branch may contain letters, digits and . _ / - only")
     if key == "repo_url":
         parse_repo(v)
+    if key == "s3_region" and not re.fullmatch(r"[a-z0-9-]{2,30}", v):
+        raise ValueError("s3_region must look like us-east-1")
+    if key == "s3_domain" and not re.fullmatch(r"[A-Za-z0-9.-]{3,253}", v):
+        raise ValueError("s3_domain must be a host name such as s3.example.com")
+    if key == "s3_cors" and v != "*" and not all(re.fullmatch(r"https?://[^\s,/]+", o) for o in re.split(r"[,\s]+", v) if o):
+        raise ValueError("s3_cors must be * or a comma-separated list of origins like https://app.example.com")
     return v
 
 

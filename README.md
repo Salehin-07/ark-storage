@@ -17,6 +17,7 @@ browser, while the actual data lives in a repo you control, private or public, p
 - **Encryption on demand**: AES-256-GCM, applied on the server before anything reaches GitHub. Switch it on for new files, or
   encrypt / decrypt everything later from Settings.
 - **Download as zip** (folders or selections, streamed), **compress** and **extract** zips, **expiring share links** that open a preview page in a browser and serve the raw file to `curl`/`wget` (`curl -fsSL <link> | sh` works).
+- **S3-compatible API** (opt-in): use it as an S3 bucket from the AWS CLI, rclone, boto3 and friends, with access keys, read-only and per-bucket scopes, multipart and presigned URLs. See [docs/s3.md](docs/s3.md).
 - **Advanced Settings**: repository, branch, encryption, piece size, cache size, upload limit, trash, theme, account,
   maintenance (clear cache, compact history), all changeable in the UI.
 - **Login** (default `ark` / `ark`, change it in Settings).
@@ -59,6 +60,9 @@ Only `ARK_REPO_URL` and `ARK_GITHUB_TOKEN` are required. Everything else is opti
 | `ARK_TRASH` / `ARK_SHOW_HIDDEN` | `true` / `false` | behaviour toggles |
 | `ARK_SHARE_HOURS` | `24` | default share-link lifetime |
 | `ARK_USERNAME` / `ARK_PASSWORD` | `ark` / `ark` | initial login (first start only) |
+| `ARK_S3` | `false` | enable the S3-compatible API ([docs/s3.md](docs/s3.md)) |
+| `ARK_S3_ACCESS_KEY` / `ARK_S3_SECRET_KEY` | – | an S3 access key defined in the environment |
+| `ARK_S3_REGION` / `ARK_S3_DOMAIN` / `ARK_S3_CORS` | `us-east-1` / – / – | region name, virtual-host domain, browser origins |
 | `ARK_SECRET_KEY` | generated | keeps sessions and share links valid across restarts and redeploys |
 | `ARK_DATA_DIR` | `./data` | settings, cache and temporary files |
 | `PORT` | `8000` | listen port |
@@ -96,7 +100,7 @@ Details: [docs/architecture.md](docs/architecture.md), [docs/security.md](docs/s
 ## Development
 
 ```bash
-python -m unittest discover -s tests -t .        # 20+ tests, no network needed (a local git repo stands in for GitHub)
+python -m unittest discover -s tests -t .        # 60+ tests (the S3 tests use boto3: pip install boto3), no network needed (a local git repo stands in for GitHub)
 npm i jsdom && JSDOM_PATH=node_modules/jsdom node tests/ui_smoke.js
 ```
 

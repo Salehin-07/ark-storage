@@ -29,7 +29,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from itsdangerous import BadSignature, URLSafeSerializer
 from starlette.datastructures import MutableHeaders
 
-from . import __version__, aio, auth, config, crypto, office, vfs, zipstream
+from . import __version__, aio, auth, config, crypto, office, s3, s3auth, vfs, zipstream
 from . import schemas as S
 from .gh import GitHubError
 from .jobs import Jobs
@@ -206,12 +206,14 @@ def create_app(testing=False):
         tasks = []
         if os.environ.get("ARK_JANITOR", "1") != "0" and not testing:
             tasks.append(asyncio.get_running_loop().create_task(janitor(), name="ark-janitor"))
+            tasks.append(asyncio.get_running_loop().create_task(s3svc.maintain(), name="ark-s3-upkeep"))
         try:
             yield
         finally:
             for t in tasks:
                 t.cancel()
             await jobs.shutdown()
+            await aio.run(s3svc.etags.save)
             await store.aclose()
 
     docs = os.environ.get("ARK_DOCS", "") in ("1", "true", "yes")
@@ -219,6 +221,15 @@ def create_app(testing=False):
                   docs_url="/api-docs" if docs else None, redoc_url=None, openapi_url="/api-docs.json" if docs else None)
     app.add_middleware(SessionMiddleware, secret=secret)
     app.add_middleware(Polish)
+
+    # S3-compatible API: signed requests are answered by the S3 service before they reach the website. In-flight
+    # S3 uploads are registered in `uploads` so the janitor never mistakes their staged pieces for leftovers.
+    def s3_live(bid, ing):
+        uploads[bid] = {"ing": ing, "files": {}, "t": time.time()}
+
+    s3svc = s3.S3Service(store, mime_of, s3_live, lambda bid: uploads.pop(bid, None))
+    app.ark_s3 = s3svc
+    app.add_middleware(s3.S3Gateway, service=s3svc)
     app.ark_store, app.ark_jobs = store, jobs
     router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -1121,6 +1132,33 @@ def create_app(testing=False):
             store._master = None
             return await jr(request, dict(ok=True))
         raise VfsError("Unknown action", 404)
+
+    # ---------------------------------------------------------------- S3 access keys (managed from Settings -> S3)
+    @router.get("/api/s3")
+    async def s3_info(request: Request):
+        buckets = []
+        if not store.problems():
+            with contextlib.suppress(VfsError, GitHubError):
+                i = await store.refresh()
+                buckets = sorted(n.name for n in i.files.ls("/") if n.is_dir and not n.name.startswith("."))
+        dom = config.get("s3_domain")
+        return await jr(request, dict(enabled=bool(config.get("s3_enabled")), endpoint=base_url(request), region=config.get("s3_region"),
+                                      domain=dom, cors=config.get("s3_cors"), keys=s3auth.public_keys(), buckets=buckets,
+                                      env_key=bool(s3auth.env_key())))
+
+    @router.post("/api/s3/keys")
+    async def s3_key_create(request: Request, d: S.S3Key):
+        try:
+            key = await aio.run(s3auth.create_key, d.label, d.readonly, d.buckets)
+        except ValueError as e:
+            raise VfsError(str(e)) from None
+        return await jr(request, dict(key=key))
+
+    @router.delete("/api/s3/keys/{akid}")
+    async def s3_key_delete(request: Request, akid: str):
+        if not await aio.run(s3auth.delete_key, akid):
+            raise VfsError("That key does not exist (keys set through the environment can only be removed there)", 404)
+        return await jr(request, dict(ok=True))
 
     app.include_router(router)
     return app

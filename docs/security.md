@@ -12,3 +12,4 @@
 * Use HTTPS in front of the server (Render, Caddy, nginx, Cloudflare). The app itself speaks plain HTTP.
 * Use a **fine-grained token limited to one repository** with only "Contents: read and write".
 * Encryption protects contents; file names, folder structure, sizes (approximately) and modification times stay visible in the repo.
+* The optional S3 API authenticates every request with AWS Signature V4 (keys in `data/s3keys.json`, mode 0600, secrets shown once; keys can be read-only or bucket-scoped). Anonymous access does not exist. See [s3.md](s3.md).

@@ -140,6 +140,9 @@ class C:
     def put(self, url, **kw):
         return self._do("put", url, **kw)
 
+    def delete(self, url, **kw):
+        return self._do("delete", url, **kw)
+
 
 class ApiCase(unittest.TestCase):
     """Closes every TestClient (and with it the app's event loop and lifespan) a test opened."""

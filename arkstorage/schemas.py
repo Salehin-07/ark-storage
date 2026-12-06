@@ -99,3 +99,9 @@ class SettingsPut(Body):
 
 class Admin(Body):
     encrypted: bool = False
+
+
+class S3Key(Body):
+    label: str = ""
+    readonly: bool = False
+    buckets: list[str] = []

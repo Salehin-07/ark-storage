@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.0 - S3-compatible API
+
+Ark Storage can now be used as an **S3 bucket store**, while staying a normal self-hostable drive: the S3 API is off by default and costs nothing when unused. Details and caveats: [docs/s3.md](docs/s3.md).
+
+* **Use it from any S3 client** (AWS CLI, rclone, boto3, Cyberduck, restic, backup tools): ListBuckets, Create/Delete/HeadBucket, ListObjects v1 and v2 (prefix, delimiter, pagination, url encoding), PutObject, GetObject (ranges, conditionals), HeadObject, DeleteObject(s), CopyObject, multipart uploads (incl. UploadPartCopy), presigned URLs and CORS.
+* **Buckets are top-level folders, objects are ordinary files**: they appear in the web file browser, honour encryption and piece splitting, and files uploaded in the browser show up in S3. Copying an object shares the stored pieces instead of re-uploading.
+* **Signature V4** with header and presigned auth, signed/unsigned payloads and the streaming `aws-chunked` bodies newer SDKs send (chunk and trailer signatures verified), plus `Content-MD5` and CRC32/SHA-1/SHA-256 checksum verification. Real MD5 ETags (`md5-N` for multipart).
+* **Access keys in Settings -> S3**: create several, mark them read-only or limit them to named buckets, delete to revoke. Secrets are shown once. `ARK_S3_ACCESS_KEY` / `ARK_S3_SECRET_KEY` define a key through the environment (survives redeploys on ephemeral disks).
+* **New settings**: `ARK_S3` (enable), `ARK_S3_REGION`, `ARK_S3_DOMAIN` (virtual-hosted addressing), `ARK_S3_CORS`.
+* **Fast for many small files**: writes that arrive while a push is running are committed together; big objects stream to GitHub as they upload. Multipart completion keeps the connection alive so slow pushes don't time out clients.
+* Not supported (answered honestly): versioning, object lock, lifecycle, SSE-KMS/SSE-C, bucket policies, `x-amz-meta-*`. Deletes via S3 are permanent.
+* Tests: 23 new tests that drive a live server with the real boto3 SDK (pagination fuzzed against a reference implementation, multipart, presigned URLs, encryption, permissions, UI interop).
+
 ## 2.0.3 - desktop and responsive polish, clearer hover / click / selection
 
 **Mouse and laptop/desktop**

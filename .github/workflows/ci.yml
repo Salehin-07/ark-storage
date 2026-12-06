@@ -11,7 +11,7 @@ jobs:
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
-      - run: pip install -r requirements.txt ruff
+      - run: pip install -r requirements.txt ruff boto3
       - run: ruff check .
       - run: python -m unittest discover -s tests -t .
       - run: npm i --no-save jsdom && JSDOM_PATH=node_modules/jsdom node tests/ui_smoke.js

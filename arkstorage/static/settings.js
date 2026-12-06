@@ -17,7 +17,7 @@
     const footExtra = h("div", { style: { display: "flex", alignItems: "center", gap: "10px", flex: 1, minWidth: "180px" } }, dirtyNote, saveBtn);
     let tab = startTab || (status.problems && status.problems.length ? "repo" : "repo");
 
-    const TABS = [["repo", "Repository"], ["enc", "Encryption"], ["perf", "Performance"], ["beh", "Behavior"], ["acct", "Account"], ["maint", "Maintenance"], ["about", "About"]];
+    const TABS = [["repo", "Repository"], ["enc", "Encryption"], ["perf", "Performance"], ["beh", "Behavior"], ["s3", "S3"], ["acct", "Account"], ["maint", "Maintenance"], ["about", "About"]];
     const nav = h("div", { class: "set-nav", role: "tablist" });
     const val = (k) => (k in drafts ? drafts[k] : S[k].value);
     const setDraft = (k, v) => {
@@ -89,6 +89,57 @@
           row("share_hours", "Share links last (hours)", "Default lifetime of a link made with Share.", num("share_hours")),
           row("theme", "Theme", "", seg("theme")),
           row("session_hours", "Stay signed in (hours)", "Applies after the server restarts.", num("session_hours")));
+      },
+      s3() {
+        const box = h("div", null, h("p", { class: "hint" }, "Loading…"));
+        const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast("Copied"); } catch (e) { toast("Copy failed — select the text instead", "bad"); } };
+        const pre = (t) => h("pre", { class: "mono", style: { whiteSpace: "pre-wrap", wordBreak: "break-all", margin: "6px 0", padding: "8px", border: "1px solid var(--line, #8884)", borderRadius: "8px", fontSize: "12px" } }, t);
+        async function draw() {
+          let d;
+          try { d = await api("/api/s3"); } catch (e) { box.replaceChildren(h("p", { class: "err" }, e.message)); return; }
+          d.keys = d.keys || []; d.buckets = d.buckets || [];
+          const ep = d.endpoint || location.origin, rg = d.region || "us-east-1";
+          const label = h("input", { class: "inp", placeholder: "Label, e.g. backup laptop", maxLength: 80 });
+          const scope = h("input", { class: "inp", placeholder: "All buckets (or: photos, backups)", spellcheck: false, autocapitalize: "none" });
+          const ro = h("input", { type: "checkbox" });
+          const fresh = h("div");
+          const list = d.keys.length ? d.keys.map((k) => h("div", { class: "sr" },
+            h("div", { class: "lbl" }, h("span", { class: "mono" }, k.id), k.label ? h("small", null, k.label) : null,
+              h("small", null, [k.readonly ? "read-only" : "read & write", k.buckets.length ? "buckets: " + k.buckets.join(", ") : "all buckets", k.env ? "set by environment" : ""].filter(Boolean).join(" · "))),
+            h("div", { class: "ctl" }, k.env ? h("span", { class: "muted" }, "remove it in the environment") : btn("Delete", async () => {
+              if (await ask("Delete this access key?", "Anything using " + k.id + " stops working immediately.", { ok: "Delete", danger: true })) { await api("/api/s3/keys/" + encodeURIComponent(k.id), { method: "DELETE" }); toast("Key deleted"); draw(); }
+            }, "danger")))) : [h("div", { class: "hint" }, "No access keys yet.")];
+          box.replaceChildren(
+            card("S3-compatible API", "Use Ark Storage as an S3 bucket from the AWS CLI, rclone, boto3, Cyberduck, backup tools and anything else that speaks S3. Each top-level folder is a bucket; objects are ordinary files, so they also appear in the file browser. Everything below applies on top of your repository settings (encryption, piece size, ...).",
+              row("s3_enabled", "Enable the S3 API", "Off by default. Requests are recognised by their AWS signature, so the web app and the S3 API share one address.", sw("s3_enabled")),
+              row("s3_region", "Region name", "Clients must use the same name. Any value works; the default is fine.", text("s3_region", { placeholder: "us-east-1" })),
+              row("s3_domain", "Virtual-host domain", "Optional. With s3.example.com pointing here (and a wildcard record), bucket.s3.example.com works too.", text("s3_domain", { placeholder: "s3.example.com" })),
+              row("s3_cors", "Browser (CORS) origins", "Optional. * or a comma-separated list, to let web pages upload with presigned URLs.", text("s3_cors", { placeholder: "https://app.example.com" }))),
+            d.enabled ? null : h("div", { class: "card", style: { borderColor: "var(--warn)" } }, "The S3 API is off. Turn it on above and press Save changes."),
+            card("Access keys", "Keys give full access to the buckets they allow, so treat the secret like a password. A secret is shown once, when the key is created.",
+              ...list,
+              h("div", { style: { marginTop: "12px", fontWeight: 600 } }, "Create a key"),
+              row(null, "Label", "", label), row(null, "Only these buckets", "Comma separated. Empty = all buckets.", scope),
+              row(null, "Read-only", "Can list and download, never change anything.", h("label", { class: "switch" }, ro, h("span", { class: "track" }))),
+              h("div", { style: { marginTop: "10px" } }, btn("Create access key", async () => {
+                const r = await api("/api/s3/keys", { method: "POST", body: { label: label.value.trim(), readonly: ro.checked, buckets: scope.value.split(/[\s,]+/).filter(Boolean) } });
+                fresh.replaceChildren(h("div", { class: "card", style: { borderColor: "var(--ok)" } }, h("b", null, "New key — copy the secret now, it will not be shown again"),
+                  pre("Access key ID:     " + r.key.id + "\nSecret access key: " + r.key.secret),
+                  btn("Copy both", () => copy("AWS_ACCESS_KEY_ID=" + r.key.id + "\nAWS_SECRET_ACCESS_KEY=" + r.key.secret))));
+                label.value = scope.value = ""; ro.checked = false;
+                const again = await api("/api/s3"); d.keys = again.keys;
+              }, "primary")), fresh),
+            card("Connect a client", "Path-style addressing, signature version 4.",
+              h("dl", { class: "kv" }, h("dt", null, "Endpoint"), h("dd", { class: "mono" }, ep), h("dt", null, "Region"), h("dd", { class: "mono" }, rg), h("dt", null, "Buckets"), h("dd", null, d.buckets.length ? d.buckets.join(", ") : "none yet — create one with the client or add a top-level folder")),
+              h("div", { class: "hint" }, "AWS CLI"),
+              pre("aws configure set default.s3.addressing_style path\naws --endpoint-url " + ep + " --region " + rg + " s3 mb s3://my-bucket\naws --endpoint-url " + ep + " --region " + rg + " s3 cp file.zip s3://my-bucket/"),
+              h("div", { class: "hint" }, "rclone"),
+              pre("[ark]\ntype = s3\nprovider = Other\nendpoint = " + ep + "\nregion = " + rg + "\naccess_key_id = <key id>\nsecret_access_key = <secret>\nforce_path_style = true"),
+              h("div", { class: "hint" }, "Python (boto3)"),
+              pre("boto3.client(\"s3\", endpoint_url=\"" + ep + "\", region_name=\"" + rg + "\",\n    aws_access_key_id=\"<key id>\", aws_secret_access_key=\"<secret>\",\n    config=Config(s3={\"addressing_style\": \"path\"}))")));
+        }
+        draw();
+        return box;
       },
       acct() {
         const cur = h("input", { class: "inp", type: "password", autocomplete: "current-password" });
